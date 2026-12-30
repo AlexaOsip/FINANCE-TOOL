@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Financial Stress Simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#183449;font-family:Arial,sans-serif;line-height:1.6}main{max-width:1000px;margin:auto;padding:24px}header{background:#16374d;color:white;padding:26px;border-radius:18px}h1,h2,p{margin:0 0 10px}h1{font-size:clamp(25px,4vw,38px)}section,details{background:white;border:1px solid #d5e0e7;border-radius:16px;padding:20px;margin-top:16px}form,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}label{display:block;font-weight:bold}input{width:100%;padding:10px;border:1px solid #9db1bf;border-radius:8px;font:inherit;direction:ltr;text-align:left}button{font:inherit;font-weight:bold;cursor:pointer;border:0;border-radius:8px;padding:10px 16px;background:#17657a;color:white}button.secondary{background:#e4edf2;color:#183449}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.metric{background:#f0f5f8;border-radius:10px;padding:14px}.metric strong{display:block;font-size:1.4rem;direction:ltr;text-align:right;font-variant-numeric:tabular-nums}.good,.bad{padding:10px;border-radius:8px;margin-top:12px;font-weight:bold}.good{background:#d9f5e5;color:#175c37}.bad{background:#ffe3df;color:#872e21}summary{cursor:pointer;font-weight:bold}small{color:#506779}.formula{direction:ltr;text-align:left;overflow-wrap:anywhere} [hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<header><h1 dir="ltr">Financial Stress Simulator</h1><p>סימולטור זעזועים פיננסיים · השוואת רווח לפני מס ליעד</p></header>
+<section><h2>הנחות המודל</h2><p>הכנסות בסיס 1,000,000 ₪, עלויות קבועות 300,000 ₪, עלויות משתנות בבסיס 450,000 ₪ וחוב קבוע 200,000 ₪. הנתונים שנתיים וסינתטיים.</p><small>ההתייקרות חלה על כלל העלויות התפעוליות. העלות המשתנה משתנה גם בהתאם לשינוי במכירות. הריבית מחושבת לשנה על החוב הקבוע.</small></section>
+<section><h2>הזנת תרחיש</h2>
+<form id="scenario" novalidate>
+<label>שינוי במכירות (%)<input id="g" type="number" step="any" value="4" required></label>
+<label>התייקרות (%)<input id="p" type="number" step="any" value="2" required></label>
+<label>ריבית (%)<input id="r" type="number" step="any" value="5" required></label>
+<label>יעד רווח (₪)<input id="target" type="number" step="any" value="246640" required></label>
+</form>
+<div class="actions"><button type="button" id="calculate">חשב</button><button type="button" class="secondary" id="reset">תרחיש בסיס</button><button type="button" class="secondary" id="zero">תרחיש אפס</button></div>
+<div id="error" class="bad" role="alert" hidden></div>
+</section>
+<section id="results" aria-live="polite" hidden><h2>תוצאות שנתיות</h2>
+<div class="grid" id="metrics"></div><div id="status"></div>
+</section>
+<details><summary>נוסחאות והנחות חישוב</summary>
+<p>השיעורים מוזנים באחוזים ומחולקים ב־100. שיעור הרווח הוא הרווח חלקי ההכנסות.</p>
+<p class="formula">R = 1,000,000 × (1 + g/100)<br>C = (300,000 + 450,000 × (1 + g/100)) × (1 + p/100)<br>F = 200,000 × r/100<br>P = R − C − F</p>
+<p>עמידה ביעד מתקיימת כאשר הרווח המעוגל לאגורות גדול מהיעד המעוגל לאגורות או שווה לו. כאשר ההכנסות אפס, שיעור הרווח אינו מוגדר.</p>
+</details>
+<details><summary>בדיקות קבלה אוטומטיות</summary><p>הבדיקות מופעלות מקומית על פונקציית החישוב.</p><button id="tests" type="button">הפעל בדיקות</button><ul id="testResults" aria-live="polite"></ul></details>
+</main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const roundMoney=n=>Math.round((n+Number.EPSILON)*100)/100;
+function calculate(g,p,r,target){
+  if([g,p,r,target].some(v=>v===null || !Number.isFinite(v))) throw Error("יש למלא את כל שדות החובה במספרים תקינים.");
+  if(g < -100 || p < -100 || r < 0) throw Error("שינוי מכירות והתייקרות חייבים להיות לפחות ‎−100%, והריבית לפחות 0%.");
+  const revenue=1000000*(1+g/100);
+  const costs=(300000+450000*(1+g/100))*(1+p/100);
+  const finance=200000*r/100;
+  const profit=roundMoney(revenue-costs-finance);
+  if (![revenue,costs,finance,profit].every(Number.isFinite)) throw Error("הערכים גדולים מדי לחישוב.");
+  return {revenue,costs,finance,profit,margin:revenue===0?null:profit/revenue*100,met:profit>=roundMoney(target)};
+}
+const money=n=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS",maximumFractionDigits:2,minimumFractionDigits:0}).format(n);
+function run(){
+  el("error").hidden=true;
+  try{
+    const vals=["g","p","r","target"].map(id=>el(id).value.trim()===""?null:el(id).valueAsNumber);
+    const x=calculate(...vals);
+    const items=[["הכנסות",money(x.revenue)],["עלויות תפעוליות",money(x.costs)],["מימון",money(x.finance)],["רווח לפני מס",money(x.profit)],["שיעור רווח",x.margin===null?"לא מוגדר":x.margin.toFixed(2)+"%"]];
+    el("metrics").replaceChildren();
+    for(const [name,value] of items){
+      const box=document.createElement("div");box.className="metric";
+      const title=document.createElement("span");title.textContent=name;
+      const number=document.createElement("strong");number.textContent=value;
+      box.append(title,number);el("metrics").append(box);
+    }
+    el("status").className=x.met?"good":"bad";
+    el("status").textContent=x.met?"עמידה ביעד":"הרווח נמוך מהיעד";
+    el("results").hidden=false;
+  }catch(e){el("results").hidden=true;el("error").textContent=e.message;el("error").hidden=false;}
+}
+function preset(values){["g","p","r","target"].forEach((id,i)=>el(id).value=values[i]);run();}
+el("calculate").onclick=run;
+el("reset").onclick=()=>preset([4,2,5,246640]);
+el("zero").onclick=()=>preset([0,0,0,246640]);
+el("scenario").addEventListener("submit",e=>{e.preventDefault();run();});
+el("scenario").addEventListener("input",()=>{el("results").hidden=true;el("error").hidden=true;});
+el("tests").onclick=()=>{
+  let missing=false;try{calculate(null,2,5,246640);}catch(e){missing=true;}
+  const base=calculate(4,2,5,246640),zero=calculate(0,0,0,246640);
+  const cases=[["תרחיש בסיס: 246,640 ₪",base.profit===246640],["תרחיש אפס: 250,000 ₪",zero.profit===250000],["קלט חסר נדחה",missing],["שוויון ליעד נחשב עמידה",base.met]];
+  el("testResults").replaceChildren();
+  for(const [name,pass] of cases){const li=document.createElement("li");li.textContent=(pass?"עבר · ":"נכשל · ")+name;el("testResults").append(li);}
+};
+run();
+</script>
+</body></html>
